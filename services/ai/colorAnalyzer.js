@@ -16,7 +16,7 @@ export function standardColor(hex) {
 }
 
 // Downweight a uniform border, retaining monochrome garments.
-export function analyzeColor(canvas) {
+export function analyzeColor(canvas, {withShares=false}={}) {
   const ctx = document.createElement('canvas').getContext('2d')
   const scale = Math.min(1,160/Math.max(canvas.width,canvas.height))
   const w = ctx.canvas.width = Math.max(1,Math.round(canvas.width*scale))
@@ -32,7 +32,8 @@ export function analyzeColor(canvas) {
   const bg = border[0]
   const similar = i => Math.hypot(pixels[i]-pixels[bg],pixels[i+1]-pixels[bg+1],pixels[i+2]-pixels[bg+2])<32
   const uniform = border.length>w+h && border.filter(similar).length>border.length*.75
-  return extractPalette(pixels, i=>uniform && similar(i) ? .06 : 1)
+  const clusters = extractPalette(pixels, i=>uniform && similar(i) ? .06 : 1)
+  return withShares ? clusters : clusters.map(x=>x.hex)
 }
 
 function extractPalette(pixels, weight, maxColors = 5) {
@@ -75,14 +76,16 @@ function extractPalette(pixels, weight, maxColors = 5) {
   const ranked = groups.sort((a, b) => b.count - a.count);
   const frequent = ranked.filter((g) => g.count >= total * 0.05);
   return (frequent.length ? frequent : ranked).slice(0, maxColors).map(
-    (g) =>
-      "#" +
+    (g) => ({
+      share: g.count / total,
+      hex: "#" +
       g.rgb
         .map((v) =>
           Math.round(v / g.count)
             .toString(16)
             .padStart(2, "0"),
         )
-        .join(""),
+        .join("")
+    }),
   );
 }

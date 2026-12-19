@@ -447,6 +447,12 @@
         font-size: 32px;
         font-weight: 700;
       }
+      .tools {margin: 18px 0 4px; border-top: 1px solid var(--line); padding-top: 15px}
+      summary {cursor:pointer; font-weight:600}
+      .panel, .field, .two > * {min-width:0}
+      .card-body, .panel {overflow-wrap:anywhere}
+      #closetList .empty {grid-column:1/-1}
+      #resetFilters {margin-top:auto}
       .notice {
         padding: 12px 14px;
         background: #f1f2eb;
@@ -518,6 +524,43 @@
           grid-template-columns: 1fr;
         }
       }
+      [hidden] {display:none!important}
+      .insights {margin-top:22px}
+      .distribution,.mini-item {
+        display:grid; gap:12px; align-items:center; font-size:14px; margin:12px 0;
+        grid-template-columns: 4em minmax(0,1fr) auto;
+      }
+      .distribution progress {width:100%; height:12px; accent-color:#667461}
+      .mini-item {grid-template-columns:44px minmax(0,1fr) auto}
+      .mini-item img,.wear-choice img {width:44px;height:48px;object-fit:contain;border-radius:8px;background:#f3f3ee}
+      #days {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:18px 0;text-align:center}
+      #days>span {color:var(--muted);font-size:13px}
+      #days button {position:relative;min-height:54px;border:1px solid transparent;border-radius:10px;background:#f7f7f2;color:var(--ink);padding:3px 0 13px}
+      #days button:disabled {opacity:.35;cursor:default}
+      #days [aria-current] {border-color:var(--accent)}
+      #days button[aria-pressed=true] {background:var(--ink);color:white}
+      .day-dots {position:absolute;left:0;right:0;bottom:7px;display:flex;justify-content:center;gap:2px}
+      .day-dots i {border:1px solid #bbb;border-radius:50%;width:7px;height:7px}
+      #dayItems {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:8px;max-height:370px;overflow:auto;margin:16px 0}
+      .wear-choice {display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:12px;padding:8px;cursor:pointer;font-size:14px}
+      .wear-choice:has(:checked) {background:var(--soft);border-color:var(--accent)}
+      input[type=checkbox] {accent-color:#495744}
+      #wearDate {max-width:100%;min-width:0}
+      #journal .two {align-items:start}
+      .month-nav {border:none;background:var(--soft);border-radius:50%;width:36px;height:36px;font-size:20px}
+      .month-nav:disabled {opacity:.4}
+      #month {font-size:19px}
+      #savedList {grid-template-columns:repeat(auto-fit,minmax(min(410px,100%),1fr))}
+      @media(max-width:780px) {
+        .bar {flex-direction:column;padding:10px}
+        .tabs {width:100%;gap:0}
+        .tab {padding:9px 3px;white-space:nowrap}
+        .two {grid-template-columns:minmax(0,1fr)}
+        main {padding:0 12px 40px;margin-top:18px}
+        #days {gap:3px}
+        #days button {min-height:43px}
+        .day-dots i {width:5px;height:5px}
+      }
     </style>
   </head>
   <body>
@@ -531,6 +574,7 @@
           ><button class="tab" data-tab="closet">我的衣櫃</button
           ><button class="tab" data-tab="stylist">穿搭推薦</button
           ><button class="tab" data-tab="saved">我的收藏</button>
+          <button class="tab" data-tab="journal">穿搭日曆</button>
         </nav>
       </div>
     </header>
@@ -571,10 +615,44 @@
             <button class="btn" data-go="stylist">開始搭配 →</button>
           </div>
           <div class="panel">
-            <h2 class="section-title">使用流程</h2>
-            <p>01　上傳衣服照片並確認分類</p>
-            <p>02　設定天氣與想去的場合</p>
-            <p>03　取得搭配、預覽並收藏</p>
+            <div class="row between">
+              <h2 class="section-title">累計穿搭</h2><strong id="countDays">0 天</strong>
+            </div>
+            <p id="taste" class="muted"></p>
+            <button class="btn soft" data-go="journal">記錄今天的穿搭</button>
+          </div>
+        </div>
+        <div class="two insights">
+          <div class="panel"><h2 class="section-title">單品類型</h2><div id="categoryBars"></div></div>
+          <div class="panel"><h2 class="section-title">主色分布</h2><div id="colorBars"></div></div>
+        </div>
+        <div class="grid insights">
+          <div class="panel"><h2 class="section-title">最常穿</h2><div id="mostWorn"></div></div>
+          <div class="panel"><h2 class="section-title">較少穿</h2><div id="leastWorn"></div></div>
+          <div class="panel"><h2 class="section-title">最近新增</h2><div id="recent"></div></div>
+        </div>
+      </section>
+      <section id="journal" class="hidden">
+        <div class="hero"><div><div class="eyebrow">OUTFIT JOURNAL</div>
+          <h1>穿搭日曆</h1><p class="muted">一天一套，更新同一天的穿搭會重新計算各件衣物的穿著次數。</p></div>
+          <button class="btn secondary" id="today">回到今天</button>
+        </div>
+        <div class="two">
+          <div class="panel">
+            <div class="row between">
+              <button class="month-nav" id="prevMonth" aria-label="上個月">‹</button>
+              <strong id="month"></strong>
+              <button class="month-nav" id="nextMonth" aria-label="下個月">›</button>
+            </div>
+            <div id="days"></div><p id="monthly" class="muted"></p>
+          </div>
+          <div class="panel">
+            <div class="field"><label for="wearDate">穿著日期</label><input type="date" id="wearDate" min="1900-01-01"></div>
+            <div class="notice" id="dayNote" role="status"></div>
+            <div id="dayItems"></div>
+            <div class="row"><button class="btn" id="saveDay">儲存當日穿搭</button>
+              <button class="btn soft" id="cancelDraft" hidden>取消帶入</button>
+              <button class="btn danger" id="deleteDay" hidden>刪除紀錄</button></div>
           </div>
         </div>
       </section>
@@ -730,7 +808,8 @@
               <div class="weather">
                 <div class="field">
                   <label for="clothCategory">分類 *</label
-                  ><select id="clothCategory">
+                  ><select id="clothCategory" required>
+                    <option value="">請選擇分類</option>
                     <option value="top">上衣</option>
                     <option value="bottom">下身</option>
                     <option value="outer">外套</option>
@@ -754,7 +833,7 @@
               </div>
               <div class="weather">
                 <div class="field">
-                  <label for="clothColor">主要顏色（面積最大的顏色）</label
+                  <label for="clothColor">主要顏色（比例已降低背景權重）</label
                   ><input type="color" id="clothColor" value="#b0b0a8" />
                   <small class="hint" id="primaryColorValue">#b0b0a8</small>
                 </div>
@@ -812,8 +891,17 @@
           <div class="panel">
             <div class="row between">
               <h2 class="section-title">衣櫃清單</h2>
-              <button class="btn danger" id="clearAll">清除全部資料</button>
+              <span class="muted" id="filterCount" role="status"></span>
             </div>
+            <div class="field">
+              <label for="search">搜尋衣物</label>
+              <input type="search" id="search" placeholder="例如　黑色 休閒 上衣" />
+            </div>
+            <div class="weather">
+            <div class="field"><label for="filterColor">主色或副色</label><select id="filterColor"><option value="">全部顏色</option></select></div>
+            <div class="field"><label for="filterStyle">風格</label><select id="filterStyle"><option value="">全部風格</option></select></div>
+            <div class="field"><label for="filterOccasion">場合（依風格）</label><select id="filterOccasion"><option value="">全部場合</option></select></div>
+            <div class="field"><label for="filterSeason">季節（依厚度）</label><select id="filterSeason"><option value="">全部季節</option><option value="1">夏季</option><option value="2">春秋</option><option value="3">冬季</option></select></div>
             <div class="field">
               <label for="filterCategory">分類篩選</label
               ><select id="filterCategory">
@@ -826,10 +914,23 @@
               </select>
             </div>
             <div
-              id="closetList"
+              class="field"><button class="btn soft" id="resetFilters">重設篩選</button></div>
+            </div>
+            <div id="closetList"
               class="grid"
               style="grid-template-columns: repeat(2, minmax(0, 1fr))"
             ></div>
+            <details class="tools">
+              <summary>備份與資料管理</summary>
+              <p class="hint">備份含原圖、編輯照片、收藏及穿著紀錄。請妥善保管，還原會取代目前資料。</p>
+              <div class="row">
+                <button class="btn secondary" id="exportData">匯出備份</button>
+                <button class="btn secondary" id="restoreData">還原備份</button>
+                <input type="file" id="importData" accept=".json" hidden />
+                <button class="btn soft" id="clearModel">清除模型快取</button>
+                <button class="btn danger" id="clearAll">清除全部資料</button>
+              </div>
+            </details>
           </div>
         </div>
       </section>
@@ -861,6 +962,8 @@
                   <option value="date">約會</option>
                   <option value="work">上班／面試</option>
                   <option value="sport">運動</option>
+                  <option value="travel">旅行</option>
+                  <option value="outdoor">戶外</option>
                 </select>
               </div>
               <div class="field">
@@ -889,6 +992,8 @@
                 >也可以輸入「加外套」或「不要外套」。天氣較熱時會優先挑薄外套，作為冷氣房或傍晚備用。</small
               >
             </div>
+            <label><input type="checkbox" checked id="personalize" /> 參考我的收藏與實際穿著</label>
+            <p class="hint">只在此裝置統計喜愛的單品、風格與主色。取消勾選可忽略過去紀錄。</p>
             <h3>天氣設定</h3>
             <div class="weather">
               <div class="field">
@@ -905,7 +1010,15 @@
                 </select>
               </div>
             </div>
-            <div class="row" style="margin-bottom: 14px">
+            <details>
+              <summary>進階天氣（選填）</summary>
+              <div class="weather">
+                <div class="field"><label for="rain">降雨機率 %</label><input id="rain" type="number" min="0" max="100"></div>
+                <div class="field"><label for="humidity">濕度 %</label><input id="humidity" type="number" min="0" max="100"></div>
+                <div class="field"><label for="wind">風速 km/h</label><input id="wind" type="number" min="0" max="500" step="any"></div>
+              </div>
+            </details>
+            <div class="row" style="margin: 14px 0">
               <button type="button" class="btn secondary" id="getWeather">
                 使用定位取得即時天氣</button
               ><span id="weatherSource" class="hint">目前為手動天氣</span>
@@ -938,6 +1051,9 @@
       Smart Closet · 規則式穿搭建議僅供參考 · 衣服照片預設只儲存在本機瀏覽器
     </footer>
     <script type="module">
+      import {createJournal,renderInsights} from "./services/journal.js";
+      import {learnPreferences,climate,chooseOutfit} from "./services/stylist.js";
+      import {colors, categoryId, localDate, matches, stores, validateBackup, write} from "./services/wardrobe.js";
       import {classifyClothing, analyzeColor} from "./services/ai/aiService.js";
       import {standardColor} from "./services/ai/colorAnalyzer.js";
       import {labels} from "./services/ai/fashionClassifier.js";
@@ -956,7 +1072,7 @@
       let hoverPoint = null;
       let strokePixels = null;
       let extraColors = [];
-      let paletteManual = false;
+      let paletteManual = false, colorShares = [];
       const $ = (id) => document.getElementById(id),
         cats = { top: "上衣", bottom: "下身", outer: "外套", shoes: "鞋子", accessory: "配件" },
         styles = {
@@ -969,6 +1085,7 @@
       let db,
         clothes = [],
         favorites = [],
+        wear = [],
         editing = null,
         pendingImage = null,
         lastOutfit = null;
@@ -994,13 +1111,17 @@
       }
       function openDB() {
         return new Promise((resolve, reject) => {
-          const r = indexedDB.open("smart-closet-db", 1);
+          const r = indexedDB.open("smart-closet-db", 2);
           r.onupgradeneeded = () => {
             const d = r.result;
-            d.createObjectStore("clothes", { keyPath: "id" });
-            d.createObjectStore("favorites", { keyPath: "id" });
+            for (const store of stores)
+              if (!d.objectStoreNames.contains(store)) d.createObjectStore(store, {keyPath:"id"});
           };
-          r.onsuccess = () => resolve(r.result);
+          r.onblocked = () => toast("請關閉其他舊版衣櫃分頁，才能更新資料庫");
+          r.onsuccess = () => {
+            r.result.onversionchange = () => { r.result.close(); toast("資料庫已更新，請重新整理"); };
+            resolve(r.result);
+          };
           r.onerror = () => reject(r.error);
         });
       }
@@ -1014,46 +1135,82 @@
           r.onerror = () => reject(r.error);
         });
       }
-      function put(store, obj) {
-        return new Promise((resolve, reject) => {
-          const r = transaction(store, "readwrite").put(obj);
-          r.onsuccess = resolve;
-          r.onerror = () => reject(r.error);
-        });
-      }
-      function remove(store, id) {
-        return new Promise((resolve, reject) => {
-          const r = transaction(store, "readwrite").delete(id);
-          r.onsuccess = resolve;
-          r.onerror = () => reject(r.error);
-        });
-      }
+      const put = (store, obj) => write(db, [store], get => get(store).put(obj));
+      const remove = (store, id) => write(db, [store], get => get(store).delete(id));
+      let profile = learnPreferences([],[],[]);
+      const journal = createJournal({
+        toast, open:()=>showTab("journal"),
+        save: async day => { await put("wear",day); await reload(); },
+        remove: async id => { await remove("wear",id); await reload(); }
+      });
       async function reload() {
-        clothes = await all("clothes");
-        favorites = await all("favorites");
+        [clothes, favorites, wear] = await Promise.all(stores.map(all));
+        clothes = clothes.filter(x => x.userConfirmed !== false);
         const selected = $("pin").value;
         $("pin").replaceChildren(new Option("自由搭配", ""));
         for (const x of clothes) $("pin").add(new Option(cats[x.category] + " · " + x.name, x.id));
         if (clothes.some(x => x.id === selected)) $("pin").value = selected;
         $("countClothes").textContent = clothes.length;
         $("countSaved").textContent = favorites.length;
+        profile = learnPreferences(clothes,wear,favorites);
+        renderInsights(clothes,wear,profile,cats,styles);
+        journal.refresh(clothes,wear);
+        if (lastOutfit?.items.some(x=>!clothes.some(y=>y.id===x.id && y.updatedAt===x.updatedAt))) {
+          lastOutfit = null;
+          $("recommendation").textContent = "衣櫃已變更，請重新產生搭配。";
+        }
         renderCloset();
         renderSaved();
       }
       $("clearAll").onclick = () => {
-        if (!db || !confirm("永久清除本機所有衣物、原圖、編輯照片與收藏？此操作無法復原。")) return;
-        const tx = db.transaction(["clothes", "favorites"], "readwrite");
-        tx.objectStore("clothes").clear();
-        tx.objectStore("favorites").clear();
-        tx.onabort = () => toast("清除失敗");
-        tx.oncomplete = async () => {
+        if (!db || !confirm("永久清除本機所有衣物、原圖、編輯照片、穿著紀錄與收藏？此操作無法復原。")) return;
+        write(db, stores, get => stores.forEach(name => get(name).clear())).then(async () => {
           resetForm();
           $("imagePreview").width = 1;
           lastOutfit = null;
           $("recommendation").textContent = "請先新增衣物";
           await reload();
           toast("已清除衣櫃與收藏");
-        };
+        }).catch(() => toast("清除失敗，請重新整理檢查"));
+
+      };
+      $("exportData").onclick = async () => {
+        try {
+          const [clothes, favorites, wear] = await Promise.all(stores.map(all));
+          const backup = {format:"smart-closet-2", clothes, favorites, wear};
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([JSON.stringify(backup)], {type:"application/json"}));
+          a.download = "smart-closet-" + localDate() + ".json";
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+        } catch { toast("匯出失敗，請檢查裝置可用記憶體"); }
+      };
+      $("importData").onchange = async e => {
+        const file = e.target.files[0];
+        if (!file) return;
+        e.target.value = "";
+        let data;
+        try { data = validateBackup(JSON.parse(await file.text())); }
+        catch { return toast("備份格式或內容無效，未變更衣櫃"); }
+        if (!confirm("以備份取代目前所有資料？將還原 " + data.clothes.length + " 件衣物、" + data.favorites.length + " 套收藏、" + data.wear.length + " 天穿搭。")) return;
+        try {
+          await write(db, stores, get => {
+            for (const name of stores) {
+              get(name).clear();
+              for (const x of data[name]) get(name).add(x);
+            }
+          });
+          location.reload();
+        } catch { toast("還原失敗，請檢查可用空間"); }
+      };
+      $("clearModel").onclick = async () => {
+        if (!confirm("清除 FashionCLIP 模型快取？下次辨識需重新下載。衣櫃不受影響。")) return;
+        try {
+          const cache = await caches.open("transformers-cache");
+          const keys = (await cache.keys()).filter(r => new URL(r.url).pathname.toLowerCase().includes("/marqo/marqo-fashionclip/"));
+          await Promise.all(keys.map(r=>cache.delete(r)));
+          toast("已移除 " + keys.length + " 個快取檔。重新整理後生效");
+        } catch { toast("瀏覽器無法存取模型快取"); }
       };
       function showTab(name) {
         document
@@ -1077,15 +1234,20 @@
       function updateTypes(value = "") {
         const select = $("clothType");
         select.replaceChildren(new Option("未指定", ""));
-        for (const label of labels[$("clothCategory").value])
+        for (const label of labels[$("clothCategory").value] || [])
           select.add(new Option(label, label));
         select.value = value;
       }
-      $("clothCategory").onchange = () => updateTypes();
+      function clearCandidateSelection() {
+        for (const option of $("matches").children) option.setAttribute("aria-pressed","false");
+      }
+      $("clothCategory").onchange = () => {updateTypes(); clearCandidateSelection();};
+      $("clothType").onchange = clearCandidateSelection;
       updateTypes();
-      let analysisVersion = 0;
+      let analysisVersion = 0, aiResult = null;
       function invalidateAnalysis() {
         analysisVersion++;
+        aiResult = null;
         $("matches").replaceChildren();
         $("retryAI").disabled = !pendingImage;
         $("aiStatus").textContent = pendingImage ? "可手動填寫，或按重新辨識" : "等待照片";
@@ -1103,8 +1265,9 @@
         try {
           const rows = await classifyClothing($("imagePreview"), show);
           if (version !== analysisVersion) return;
-          show($("aiStatus").textContent + " · 點選套用品項，數字為餘弦相似度，並非機率");
-          for (const {label,category,score} of rows.slice(0, 5)) {
+          aiResult = {model:"Marqo/marqo-fashionCLIP", candidates:rows.slice(0,3).map(r=>({categoryId:categoryId(r.label), similarity:r.score}))};
+          show($("aiStatus").textContent + " · 前三名按餘弦相似度排序，分數並非機率。點選套用或自行選擇。");
+          for (const {label,category,score} of rows.slice(0, 3)) {
             const button = document.createElement("button");
             button.type = "button";
             button.className = "btn soft";
@@ -1176,14 +1339,19 @@
         }
       });
 
+      function colorDescription(hex) {
+        const key = standardColor(hex);
+        const cluster = !paletteManual && colorShares.find(row=>row.hex===hex);
+        return colors[key] + "色 " + key + " · " + hex + (cluster ? " · 約 " + Math.round(100*cluster.share) + "%" : "");
+      }
       function renderPaletteEditor() {
-        $("primaryColorValue").textContent = standardColor($("clothColor").value) + " · " + $("clothColor").value;
+        $("primaryColorValue").textContent = colorDescription($("clothColor").value);
         $("additionalColors").innerHTML = extraColors
           .map(
             (color, i) => `
           <div class="row" style="margin-bottom:8px">
             <input type="color" value="${color}" data-palette-index="${i}" aria-label="副色 ${i + 1}" style="width:54px;height:38px;padding:3px">
-            <span>${color}</span>
+            <span>${colorDescription(color)}</span>
             <button type="button" class="btn soft" data-primary-color="${i}">設為主色</button>
             <button type="button" class="btn secondary" data-remove-color="${i}">移除</button>
           </div>`,
@@ -1249,9 +1417,9 @@
         if (!pendingImage || photoBusy || activePointer !== null)
           return toast("請先載入照片並完成目前操作");
         const canvas = $("imagePreview");
-        const colors = analyzeColor(canvas);
-        if (!colors.length) return toast("圖片已完全透明，請先還原或復原照片");
-        setPalette(colors);
+        colorShares = analyzeColor(canvas,{withShares:true});
+        if (!colorShares.length) return toast("圖片已完全透明，請先還原或復原照片");
+        setPalette(colorShares.map(row=>row.hex));
         toast("已重新推測照片配色，請確認主色及副色");
       };
 
@@ -1287,8 +1455,8 @@
         pendingImage = canvas.toDataURL("image/png");
         invalidateAnalysis();
         if (!paletteManual) {
-          const colors = analyzeColor(canvas);
-          if (colors.length) setPalette(colors);
+          colorShares = analyzeColor(canvas,{withShares:true});
+          if (colorShares.length) setPalette(colorShares.map(row=>row.hex));
         }
       }
 
@@ -1738,10 +1906,16 @@
         if (!pixels.some((value, i) => i % 4 === 3 && value > 0)) {
           return toast("照片已完全透明，請復原或還原原圖後再儲存");
         }
+        const previous = clothes.find(x=>x.id===editing);
         const item = {
           id: editing || crypto.randomUUID(),
           name,
           type: $("clothType").value,
+          categoryId: categoryId($("clothType").value),
+          userConfirmed: true,
+          createdAt: previous?.createdAt ?? previous?.updatedAt ?? Date.now(),
+          ai: aiResult,
+          manuallyEdited: !aiResult || aiResult.candidates[0]?.categoryId !== categoryId($("clothType").value),
           standardColor: standardColor($("clothColor").value),
           category: $("clothCategory").value,
           style: $("clothStyle").value,
@@ -1756,11 +1930,14 @@
           updatedAt: Date.now(),
         };
         try {
+          $("saveCloth").disabled = true;
           await put("clothes", item);
+          resetFilters();
           resetForm();
           await reload();
           toast("衣服已儲存到此瀏覽器");
         } catch (err) {
+          $("saveCloth").disabled = false;
           toast("儲存失敗，可能是瀏覽器儲存空間不足");
         }
       });
@@ -1777,6 +1954,7 @@
         $("autoAI").checked = autoAI;
         invalidateAnalysis();
         updateTypes();
+        colorShares = [];
         setPalette(["#b0b0a8"]);
         resetPhotoTools();
         updateBrushPreview();
@@ -1788,21 +1966,31 @@
         $("cancelEdit").classList.add("hidden");
       }
       $("cancelEdit").onclick = resetForm;
-      $("filterCategory").onchange = renderCloset;
+      $("restoreData").onclick = ()=>$("importData").click();
+      for (const [id,name] of Object.entries(colors)) $("filterColor").add(new Option(name+"色 · "+id,id));
+      for (const [id,name] of Object.entries(styles)) $("filterStyle").add(new Option(name,id));
+      for (const opt of $("occasion").options) $("filterOccasion").add(opt.cloneNode(true));
+      const fields = ["filterCategory","filterStyle","filterColor","filterSeason","filterOccasion","search"];
+      for (const field of fields) $(field).oninput = renderCloset;
+      function resetFilters() {
+        for (const field of fields) $(field).value = field==="filterCategory" ? "all" : "";
+      }
+      $("resetFilters").onclick = () => {resetFilters(); renderCloset();};
       function renderCloset() {
-        const list = $("closetList"),
-          filter = $("filterCategory").value,
-          items = clothes.filter(
-            (x) => filter === "all" || x.category === filter,
-          );
+        const list = $("closetList");
+        const filters = {query:$("search").value, category:$("filterCategory").value,
+          color:$("filterColor").value, style:$("filterStyle").value, season:$("filterSeason").value,
+          occasion:$("filterOccasion").value};
+        const items = clothes.filter(x => matches(x,filters,cats,styles));
+        $("filterCount").textContent = items.length + " / " + clothes.length + " 件";
         list.innerHTML = items.length
           ? items
               .map(
                 (x) =>
-                  `<article class="card"><img class="photo" src="${x.image}" alt="${safe(x.name)}"><div class="card-body"><b>${safe(x.name)}</b><div><span class="tag">${cats[x.category]} ${safe(x.type || "")}</span><span class="tag">${styles[x.style]}</span></div>${paletteHTML(x)}<div class="row"><button class="btn soft" data-edit="${x.id}">編輯</button><button class="btn danger" data-delete="${x.id}">刪除</button></div></div></article>`,
+                  `<article class="card"><img class="photo" src="${x.image}" alt="${safe(x.name)}"><div class="card-body"><b>${safe(x.name)}</b><div><span class="tag">${cats[x.category]} ${safe(x.type || "")}</span><span class="tag">${styles[x.style]}</span></div>${paletteHTML(x)}<p class="hint">穿著 ${profile.count.get(x.id)||0} 次</p><div class="row"><button class="btn soft" data-edit="${x.id}">編輯</button><button class="btn danger" data-delete="${x.id}">刪除</button></div></div></article>`,
               )
               .join("")
-          : '<div class="empty">這個分類還沒有衣服，先上傳第一件吧。</div>';
+          : '<div class="empty">目前沒有符合的衣物，請重設篩選或新增單品。</div>';
       }
       $("closetList").addEventListener("click", async (e) => {
         const edit = e.target.closest("[data-edit]"),
@@ -1836,6 +2024,7 @@
             }
           }
           if (version !== photoVersion) return;
+          aiResult = x.ai || null;
           setPalette(itemColors(x), true);
           $("editTitle").textContent = "編輯衣服";
           $("cancelEdit").classList.remove("hidden");
@@ -1844,7 +2033,9 @@
         if (del) {
           const id = del.dataset.delete;
           if (!confirm("確定刪除這件衣服？既有收藏將保留圖片快照。")) return;
-          await remove("clothes", id);
+          try { await remove("clothes", id); }
+          catch { return toast("無法刪除衣物，請再試一次"); }
+          if (editing === id) resetForm();
           await reload();
           toast("已刪除單品");
         }
@@ -1860,6 +2051,8 @@
         if (/面試|上班|開會|商務|辦公/.test(t)) occasion = "work";
         else if (/約會|聚餐|見面/.test(t)) occasion = "date";
         else if (/運動|跑步|健身/.test(t)) occasion = "sport";
+        else if (/旅遊|旅行/.test(t)) occasion = "travel";
+        else if (/戶外|露營/.test(t)) occasion = "outdoor";
         if (/正式|商務|優雅/.test(t)) style = "formal";
         else if (/運動|健身/.test(t)) style = "sport";
         else if (/街頭|潮流/.test(t)) style = "street";
@@ -1987,20 +2180,15 @@
         }
         const pinned = clothes.find(x => x.id === $("pin").value);
         if (pinned) groups[pinned.category] = [pinned];
-        const targetStyle =
-          style === "any"
-            ? occasion === "work"
-              ? "formal"
-              : occasion === "sport"
-                ? "sport"
-                : "casual"
-            : style;
-        const desiredWarmth = temp <= 14 ? 3 : temp >= 28 ? 1 : 2;
+        const targetStyle = style==="any" ? ({work:"formal",sport:"sport",outdoor:"sport"}[occasion] || "casual") : style;
+        const details = {};
+        for (const id of ["wind","humidity","rain"]) {
+          if (!$(id).validity.valid) return toast("請檢查風速、濕度和降雨機率");
+          if ($(id).value !== "") details[id] = Number($(id).value);
+        }
+        const conditions = climate(temp,condition,details);
         const outerMode = pinned?.category === "outer" ? "include" : parsed.outer || $("outerMode").value;
-        const needsOuter =
-          outerMode === "include" ||
-          (outerMode === "auto" &&
-            (temp <= 22 || ["rain", "snow"].includes(condition)));
+        const needsOuter = outerMode==="include" || (outerMode==="auto" && conditions.outer);
         const includeOuter = needsOuter && groups.outer.length > 0;
         const outerNote =
           outerMode === "exclude"
@@ -2012,53 +2200,21 @@
                 : temp >= 23
                   ? `目前 ${temp}°C，仍依你的設定加入外套；優先挑薄款，可在冷氣房或傍晚加穿，戶外熱時可脫下。`
                   : `目前 ${temp}°C、${conds[condition]}，加入外套作為可增減的外層。`;
-        const itemScore = (x) => {
-          let s = 20;
-          s += x.style === targetStyle ? 24 : 0;
-          const warmth =
-            x.category === "outer" && temp >= 23 ? 1 : desiredWarmth;
-          s += 20 - 9 * Math.abs(x.warmth - warmth);
-          if (parsed.color)
-            s += Math.max(0, 15 - paletteDistance(x, parsed.color) / 18);
-          if (condition === "rain" && x.category === "shoes" && x.warmth >= 2)
-            s += 6;
-          if (occasion === "date" && x.style === "casual") s += 3;
-          return s;
-        };
-        let best = null;
-        for (const top of groups.top)
-          for (const bottom of groups.bottom)
-            for (const shoes of groups.shoes) {
-              const base = [top, bottom, shoes],
-                outer = includeOuter
-                  ? groups.outer.reduce((a, b) => {
-                      const rank = (x) =>
-                        itemScore(x) +
-                        (paletteHarmony(x, top) + paletteHarmony(x, bottom)) /
-                          2;
-                      return rank(a) >= rank(b) ? a : b;
-                    })
-                  : null,
-                items = outer ? [...base, outer] : base;
-              const accessory = pinned?.category === "accessory" ? pinned : null;
-              if (accessory) items.push(accessory);
-              const score =
-                (accessory ? paletteHarmony(top, accessory) / 3 : 0) +
-                items.reduce((s, x) => s + itemScore(x), 0) / items.length +
-                ((paletteHarmony(top, bottom) +
-                  paletteHarmony(bottom, shoes) +
-                  (outer ? paletteHarmony(top, outer) : 0)) *
-                  2) /
-                  (outer ? 3 : 2);
-              if (!best || score > best.score) best = { items, score };
-            }
-        const normalized = Math.round(
-          Math.min(98, Math.max(45, best.score * 0.94)),
-        );
+        const personalized = $("personalize").checked && profile.byStyle.size>0;
+        const best = chooseOutfit(groups,{
+          outer:includeOuter, accessory:pinned?.category==="accessory" ? pinned : null,
+          target:targetStyle,style,occasion,color:parsed.color,profile:personalized ? profile : null,
+          temp,climate:conditions
+        },paletteHarmony,paletteDistance);
         lastOutfit = {
           id: crypto.randomUUID(),
           items: best.items.map((x) => ({ ...x, colors: [...itemColors(x)] })),
-          score: normalized,
+          score: Math.round(best.score),
+          factors: best.factors,
+          clothingIds: best.items.map(x=>x.id),
+          personalized,
+          details,
+          desiredWarmth: conditions.warmth,
           occasion,
           style: targetStyle,
           temp,
@@ -2105,7 +2261,7 @@
         const reasons = [];
         if (o.pinnedName) reasons.push("已保留指定單品「" + o.pinnedName + "」。");
         const occasionNames = {
-          daily: "日常",
+          daily: "日常", travel:"旅行", outdoor:"戶外",
           date: "約會",
           work: "上班／面試",
           sport: "運動",
@@ -2128,7 +2284,11 @@
           reasons.push(`上下身配色：${explainColorPair(top, bottom)}`);
         if (bottom && shoes)
           reasons.push(`鞋子呼應：${explainColorPair(bottom, shoes)}`);
-        const desiredWarmth = o.temp <= 14 ? 3 : o.temp >= 28 ? 1 : 2;
+        if (o.personalized) reasons.push("依照收藏與穿搭日曆，加分給常穿單品、常選的風格與主色。");
+        if (o.details?.rain>=60) reasons.push("降雨機率較高，天氣自動模式會優先加入外套。");
+        if (o.details?.wind>=30) reasons.push("風速較高，天氣自動模式會優先加入外套。");
+        if (o.details?.humidity>=75 && o.temp>=25) reasons.push("溫度和濕度偏高，優先考慮薄款。");
+        const desiredWarmth = o.desiredWarmth ?? (o.temp <= 14 ? 3 : o.temp >= 28 ? 1 : 2);
         const warmthNames = { 1: "薄款", 2: "一般厚度", 3: "厚款" };
         const deviations = o.items.filter(
           (x) =>
@@ -2198,6 +2358,7 @@
             <div><span class="eyebrow">OUTFIT MATCH</span><div class="score">${o.score}<small style="font-size:14px"> / 100</small></div></div>
             <span class="tag">${o.temp}°C · ${conds[o.condition]}</span>
           </div>
+          ${o.factors ? '<div class="row">' + Object.entries({combination:'組合',color:'配色',weather:'天氣',occasion:'場合',preference:'偏好'}).map(([key,label])=>'<span class="tag">'+label+' '+Math.round(o.factors[key])+'</span>').join('')+'</div>' : ''}
           <p class="hint">搭配：${safe(names)}</p>
           <div class="outfit-items">${cards}</div>
           <h3>虛擬人形排列預覽</h3>
@@ -2207,14 +2368,28 @@
           </div>
           <p class="hint">此為服裝圖片位置示意，會使用儲存時的去背結果，不會模擬真實穿著效果。${outer ? "外套顯示在上衣外層，旁邊另附完整外套預覽。" : "本套未加入外套，原因請見下方說明。"}</p>
           <div class="notice"><strong>為什麼這樣搭配？</strong><ul class="outfit-reasons">${reasons}</ul></div>
-          <p class="hint">搭配分數為顏色、風格及保暖規則的綜合評分。</p>
+          <p class="hint">${o.factors ? "組合 25% · 配色 25% · 天氣 20% · 場合 15% · 偏好 15%" : "依收藏當時的規則評分"}</p>
+          <button class="btn secondary" data-journal="${withSave ? 'current' : o.id}">記到穿搭日曆</button>
           ${withSave ? '<button class="btn" id="favoriteBtn" style="margin-top:14px">♡ 收藏這套搭配</button>' : ""}`;
       }
       function renderRecommendation(o) {
         $("recommendation").classList.remove("empty");
         $("recommendation").innerHTML = outfitHTML(o, true);
       }
-      $("generate").onclick = recommend;
+      $("generate").onclick = async () => {
+        try {
+          const pin = $("pin").value;
+          await reload();
+          if (pin && !$("pin").value) return toast("指定單品已移除，請重新選擇");
+          recommend();
+        } catch(err) { console.error(err); toast("讀取衣櫃失敗，請重新整理"); }
+      };
+      document.addEventListener("click",e=>{
+        const id=e.target.closest("[data-journal]")?.dataset.journal;
+        if (!id) return;
+        const outfit=id==="current" ? lastOutfit : favorites.find(x=>x.id===id);
+        if (outfit) journal.draft(outfit.items);
+      });
       $("recommendation").addEventListener("click", async (e) => {
         if (e.target.id === "favoriteBtn" && lastOutfit) {
           try {
@@ -2242,7 +2417,8 @@
       $("savedList").addEventListener("click", async (e) => {
         const b = e.target.closest("[data-unfavorite]");
         if (b) {
-          await remove("favorites", b.dataset.unfavorite);
+          try { await remove("favorites", b.dataset.unfavorite); }
+          catch { return toast("無法移除收藏，請再試一次"); }
           await reload();
           toast("已移除收藏");
         }
@@ -2266,7 +2442,7 @@
           async (p) => {
             try {
               const { latitude, longitude } = p.coords;
-              const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}&current=temperature_2m,weather_code&timezone=auto`;
+              const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}&current=temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m&hourly=precipitation_probability&forecast_days=1&timezone=auto`;
               const res = await fetch(url);
               if (!res.ok) throw Error("天氣服務暫時無法使用");
               const data = await res.json();
@@ -2274,6 +2450,10 @@
               if (!w || !Number.isFinite(w.temperature_2m))
                 throw Error("天氣資料格式錯誤");
               $("temp").value = Math.round(w.temperature_2m);
+              $("wind").value = w.wind_speed_10m ?? "";
+              $("humidity").value = w.relative_humidity_2m ?? "";
+              const hour = Number(w.time?.slice(11,13));
+              $("rain").value = data.hourly?.precipitation_probability?.[hour] ?? "";
               const code = w.weather_code;
               $("condition").value = [
                 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99,
