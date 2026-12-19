@@ -57,6 +57,7 @@ export function validateBackup(data) {
     check(['formal','casual','street','sport'].includes(x.style) && [1,2,3].includes(x.warmth))
     check(hex(x.color) && (!x.colors || Array.isArray(x.colors) && x.colors.every(hex)))
     check(image(x.image) && (!x.sourceImage || image(x.sourceImage)))
+    if(x.imageOffset)check([x.imageOffset.left,x.imageOffset.top].every(v=>Number.isInteger(v)&&v>=0&&v<700))
     check(x.userConfirmed!==false)
   }
   check(data?.format==='smart-closet-2')

@@ -561,6 +561,16 @@
         #days button {min-height:43px}
         .day-dots i {width:5px;height:5px}
       }
+      #cutDialog {width:min(620px,96vw);max-height:95dvh;overflow:auto;border:none;border-radius:18px;color:var(--ink);padding:18px}
+      #cutDialog::backdrop {background:#151e19a8}
+      #cutDialog .row {gap:7px}
+      #cutDialog .btn {font-size:14px;padding:9px 12px}
+      #cutKeep[aria-pressed=true] {background:#156646;color:white}
+      #cutExclude[aria-pressed=true] {background:#b7372f;color:white}
+      #cutCanvas {display:block;margin:10px auto;max-width:100%;max-height:48dvh;cursor:crosshair;touch-action:manipulation;background:conic-gradient(#ddd 25%,white 0 50%,#ddd 0 75%,white 0) 0 0/20px 20px}
+      #cutCanvas[aria-busy=true] {cursor:progress}
+      #cutState {margin:8px 0;font-size:14px}
+      #smartCut {width:100%;margin-top:14px}
     </style>
   </head>
   <body>
@@ -676,7 +686,7 @@
               </div>
               <label class="hint"
                 ><input id="autoCutout" type="checkbox" checked />
-                上傳後自動去除背景</label
+                上傳後快速去背（單色背景）</label
               >
               <div class="notice">
                 <label><input id="autoAI" type="checkbox" checked /> 上傳後使用 FashionCLIP 辨識</label>
@@ -686,6 +696,9 @@
                 <button class="btn soft" type="button" id="retryAI" disabled>重新辨識</button>
               </div>
               <div id="photoEditor" class="hidden">
+                <button type="button" class="btn" id="smartCut">AI 去背 · 點選要保留的衣物</button>
+                <small class="hint">從原圖選出一件衣服。首次使用需下載約 14–21 MB，照片留在本機。</small>
+                <label class="hint"><input type="checkbox" id="trimPhoto" /> 辨識與儲存時裁掉四周透明空白</label>
                 <div id="editorStage">
                   <canvas
                     id="imagePreview"
@@ -743,6 +756,7 @@
                   <select id="editTool">
                     <option value="view">檢視圖片</option>
                     <option value="brush">擦除筆刷</option>
+                    <option value="repair">補回原圖筆刷</option>
                     <option value="rectangle">矩形選取</option>
                     <option value="lasso">自由套索選取</option>
                   </select>
@@ -763,7 +777,11 @@
                 <div class="row">
                   <button
                     type="button"
-                    class="btn danger"
+                    class="btn secondary"
+                    id="keepSelection"
+                    disabled
+                  >只保留選取範圍</button>
+                  <button type="button" class="btn danger"
                     id="eraseSelection"
                     disabled
                   >
@@ -782,7 +800,7 @@
                   >
                 </div>
                 <p class="hint">
-                  筆刷：圓圈顯示實際擦除範圍，大小以畫面像素計。矩形／套索：拖曳選取後按「擦除選取範圍」，框線內才會被擦掉。按
+                  用筆刷擦除雜物或補回誤刪部分。矩形與套索可保留框內或擦除框內。按
                   Esc 取消選取；圖片取得焦點時可用 Ctrl／⌘ Z 復原、Shift Z
                   重做。最多保留 15 步。
                 </p>
@@ -1050,7 +1068,24 @@
     <footer>
       Smart Closet · 規則式穿搭建議僅供參考 · 衣服照片預設只儲存在本機瀏覽器
     </footer>
+    <dialog id="cutDialog" aria-labelledby="cutTitle">
+      <div class="row between"><strong id="cutTitle">只留這件衣服</strong><button class="btn secondary" id="cutCancel">取消</button></div>
+      <p class="hint">點衣身、袖子或衣襬來保留。多選了人、衣架或其他衣服時，切換到排除再點選。</p>
+      <div class="row">
+        <button class="btn soft" id="cutKeep">＋ 保留</button>
+        <button class="btn soft" id="cutExclude">− 排除</button>
+        <button class="btn secondary" id="cutUndo">撤回一點</button>
+      </div>
+      <canvas id="cutCanvas" aria-label="點選衣物或背景"></canvas>
+      <p id="cutState" role="status"></p>
+      <div class="row">
+        <button class="btn secondary" id="cutNext">換輪廓</button>
+        <button class="btn secondary" id="cutPreview">預覽去背</button>
+        <button class="btn" id="cutApply">套用去背</button>
+      </div>
+    </dialog>
     <script type="module">
+      import {setupCutout,trimTransparent} from "./services/cutout.js";
       import {createJournal,renderInsights} from "./services/journal.js";
       import {learnPreferences,climate,chooseOutfit} from "./services/stylist.js";
       import {colors, categoryId, localDate, matches, stores, validateBackup, write} from "./services/wardrobe.js";
@@ -1204,10 +1239,10 @@
         } catch { toast("還原失敗，請檢查可用空間"); }
       };
       $("clearModel").onclick = async () => {
-        if (!confirm("清除 FashionCLIP 模型快取？下次辨識需重新下載。衣櫃不受影響。")) return;
+        if (!confirm("清除 FashionCLIP 與 SlimSAM 模型快取？下次使用需重新下載。衣櫃不受影響。")) return;
         try {
           const cache = await caches.open("transformers-cache");
-          const keys = (await cache.keys()).filter(r => new URL(r.url).pathname.toLowerCase().includes("/marqo/marqo-fashionclip/"));
+          const keys = (await cache.keys()).filter(r => /\/(marqo\/marqo-fashionclip|xenova\/slimsam-77-uniform)\//i.test(new URL(r.url).pathname));
           await Promise.all(keys.map(r=>cache.delete(r)));
           toast("已移除 " + keys.length + " 個快取檔。重新整理後生效");
         } catch { toast("瀏覽器無法存取模型快取"); }
@@ -1263,7 +1298,8 @@
         };
         show("等待模型");
         try {
-          const rows = await classifyClothing($("imagePreview"), show);
+          const preview = $("imagePreview");
+          const rows = await classifyClothing($("trimPhoto").checked ? trimTransparent(preview).canvas : preview, show);
           if (version !== analysisVersion) return;
           aiResult = {model:"Marqo/marqo-fashionCLIP", candidates:rows.slice(0,3).map(r=>({categoryId:categoryId(r.label), similarity:r.score}))};
           show($("aiStatus").textContent + " · 前三名按餘弦相似度排序，分數並非機率。點選套用或自行選擇。");
@@ -1432,7 +1468,7 @@
         });
       }
 
-      async function loadPhoto(source, current, version) {
+      async function loadPhoto(source, current, version, offset=null) {
         const [original, image] = await Promise.all([
           loadImage(source),
           loadImage(current),
@@ -1441,9 +1477,10 @@
         originalPhoto = original;
         paletteManual = false;
         const canvas = $("imagePreview");
-        canvas.width = image.width;
-        canvas.height = image.height;
-        canvas.getContext("2d").drawImage(image, 0, 0);
+        $("trimPhoto").checked = !!offset;
+        canvas.width = original.width;
+        canvas.height = original.height;
+        canvas.getContext("2d").drawImage(image, offset?.left??0, offset?.top??0);
         resetPhotoTools();
         $("photoEditor").classList.remove("hidden");
         $("photoStatus").textContent = "照片已載入，可自動去背或手動修整。";
@@ -1557,6 +1594,20 @@
         syncPhoto();
       }
 
+      const openCutout = setupCutout(result => {
+        clearSelection();
+        rememberPhoto();
+        $("trimPhoto").checked = true;
+        $("imagePreview").getContext("2d").putImageData(result,0,0);
+        syncPhoto();
+        $("photoStatus").textContent="已套用 AI 去背。缺少細節可用補回原圖筆刷修整。";
+        if ($("autoAI").checked) identify();
+      });
+      $("trimPhoto").onchange=()=>{if ($("autoAI").checked) identify(); else invalidateAnalysis();};
+      $("smartCut").onclick=()=>{
+        if (!originalPhoto || photoBusy || activePointer!==null) return toast("請先完成照片載入或修整");
+        openCutout(originalPhoto);
+      };
       $("removeBackground").onclick = () => {
         if (!photoBusy) autoRemoveBackground();
       };
@@ -1650,7 +1701,7 @@
           hoverPoint.y <= canvas.height;
         cursor.classList.toggle(
           "hidden",
-          $("editTool").value !== "brush" || !inside || photoBusy,
+          !isBrush($("editTool").value) || !inside || photoBusy,
         );
         cursor.style.width = cursor.style.height = `${size}px`;
         if (hoverPoint) {
@@ -1659,12 +1710,13 @@
         }
       }
 
+      function isBrush(tool) {return tool==="brush" || tool==="repair";}
       function updateTool() {
         const tool = $("editTool").value;
         const canvas = $("imagePreview");
         canvas.classList.toggle("erasing", tool !== "view");
-        canvas.classList.toggle("brushing", tool === "brush");
-        $("brushSize").disabled = tool !== "brush";
+        canvas.classList.toggle("brushing", isBrush(tool));
+        $("brushSize").disabled = !isBrush(tool);
         updateBrushPreview();
       }
       $("brushSize").oninput = () => updateBrushPreview();
@@ -1718,6 +1770,7 @@
         ctx.clearRect(0, 0, overlay.width, overlay.height);
         const valid = validSelection(selection);
         $("eraseSelection").disabled = !valid || activePointer !== null;
+        $("keepSelection").disabled = !valid || activePointer !== null;
         $("cancelSelection").disabled = !selection;
         $("selectionInfo").textContent = "尚未選取範圍";
         if (!selection) return;
@@ -1738,7 +1791,7 @@
         ctx.restore();
         const bounds = selectionBounds(selection);
         $("selectionInfo").textContent = valid
-          ? `已選取約 ${Math.round(bounds.width)} × ${Math.round(bounds.height)} 圖片像素；按按鈕確認擦除`
+          ? `已選取約 ${Math.round(bounds.width)} × ${Math.round(bounds.height)} 圖片像素，請選擇保留或擦除`
           : "拖曳以選取範圍";
       }
 
@@ -1749,7 +1802,9 @@
       $("cancelSelection").onclick = () => {
         if (activePointer === null) clearSelection();
       };
-      $("eraseSelection").onclick = () => {
+      $("keepSelection").onclick = () => applySelection(true);
+      $("eraseSelection").onclick = () => applySelection(false);
+      function applySelection(keep) {
         if (!validSelection(selection) || activePointer !== null || photoBusy)
           return;
         rememberPhoto();
@@ -1757,11 +1812,15 @@
         ctx.save();
         ctx.globalCompositeOperation = "destination-out";
         traceSelection(ctx, selection);
+        if (keep) {
+          $("trimPhoto").checked=true;
+          ctx.rect(0,0,ctx.canvas.width,ctx.canvas.height);
+        }
         ctx.fill("evenodd");
         ctx.restore();
         clearSelection();
         syncPhoto();
-        $("photoStatus").textContent = "已擦除選取範圍，可復原或繼續修整。";
+        $("photoStatus").textContent = keep ? "已保留框內範圍。" : "已擦除選取範圍，可復原或繼續修整。";
       };
 
       function eraseAt(event) {
@@ -1770,7 +1829,9 @@
         const point = photoPoint(event, false);
         const ctx = canvas.getContext("2d");
         ctx.save();
-        ctx.globalCompositeOperation = "destination-out";
+        if (drawingTool==="repair") {
+          ctx.strokeStyle=ctx.fillStyle=ctx.createPattern(originalPhoto,"no-repeat");
+        } else ctx.globalCompositeOperation = "destination-out";
         ctx.lineWidth =
           (Number($("brushSize").value) * canvas.width) / rect.width;
         ctx.lineCap = "round";
@@ -1800,7 +1861,7 @@
         drawingTool = tool;
         previousPoint = null;
         $("imagePreview").setPointerCapture(event.pointerId);
-        if (tool === "brush") {
+        if (isBrush(tool)) {
           const canvas = $("imagePreview");
           strokePixels = canvas
             .getContext("2d")
@@ -1816,7 +1877,7 @@
       $("imagePreview").onpointermove = (event) => {
         updateBrushPreview(event);
         if (activePointer !== event.pointerId) return;
-        if (drawingTool === "brush") eraseAt(event);
+        if (isBrush(drawingTool)) eraseAt(event);
         else if (selection) {
           const point = photoPoint(event);
           if (drawingTool === "rectangle") selection.points[1] = point;
@@ -1837,7 +1898,7 @@
         const canceled = event.type !== "pointerup";
         const tool = drawingTool;
         if (!canceled) {
-          if (tool === "brush") eraseAt(event);
+          if (isBrush(tool)) eraseAt(event);
           else if (selection) {
             const point = photoPoint(event);
             if (tool === "rectangle") selection.points[1] = point;
@@ -1847,15 +1908,15 @@
         activePointer = null;
         drawingTool = null;
         previousPoint = null;
-        if (tool === "brush") {
+        if (isBrush(tool)) {
           if (canceled) {
             $("imagePreview").getContext("2d").putImageData(strokePixels, 0, 0);
           } else recordPhotoStep(strokePixels);
           strokePixels = null;
           syncPhoto();
           $("photoStatus").textContent = canceled
-            ? "已取消這一筆擦除。"
-            : "已完成筆刷擦除，可復原上一步。";
+            ? "已取消這一筆。"
+            : tool==="repair" ? "已補回原圖，可復原上一步。" : "已完成筆刷擦除，可復原上一步。";
         } else if (canceled || !validSelection(selection)) clearSelection();
         else drawSelection();
       }
@@ -1907,6 +1968,7 @@
           return toast("照片已完全透明，請復原或還原原圖後再儲存");
         }
         const previous = clothes.find(x=>x.id===editing);
+        const trimmed = $("trimPhoto").checked ? trimTransparent(canvas) : null;
         const item = {
           id: editing || crypto.randomUUID(),
           name,
@@ -1925,7 +1987,8 @@
             colors: [$("clothColor").value, ...extraColors],
           }),
           warmth: Number($("clothWarmth").value),
-          image: pendingImage,
+          image: trimmed?.canvas.toDataURL("image/png") ?? pendingImage,
+          imageOffset: trimmed?.offset ?? null,
           sourceImage: originalPhoto?.src || pendingImage,
           updatedAt: Date.now(),
         };
@@ -2010,7 +2073,7 @@
           photoBusy = true;
           $("saveCloth").disabled = true;
           try {
-            await loadPhoto(x.sourceImage || x.image, x.image, version);
+            await loadPhoto(x.sourceImage || x.image, x.image, version, x.imageOffset);
           } catch (err) {
             if (version === photoVersion) {
               resetForm();
