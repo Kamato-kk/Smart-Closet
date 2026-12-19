@@ -454,6 +454,10 @@
         font-size: 13px;
         line-height: 1.6;
       }
+      #aiStatus { overflow-wrap: anywhere; }
+      #matches:not(:empty) { margin-bottom: 12px; }
+      #matches .btn { padding: 7px 11px; font-size: 13px; }
+      #matches [aria-pressed="true"] { background: #284537; color: white; }
       .weather {
         display: grid;
         grid-template-columns: 1fr 1fr;
@@ -587,7 +591,7 @@
             <form id="clothForm">
               <div class="field">
                 <label for="clothImage">衣服照片（建議單件、背景簡單）</label
-                ><input id="clothImage" type="file" accept="image/*" /><small
+                ><input id="clothImage" type="file" accept="image/png,image/jpeg,image/webp,image/avif" /><small
                   class="hint"
                   >照片在本機處理，不會上傳。自動去背適合單件、背景單純且與衣服顏色不同的照片；人物、衣架與複雜背景請用擦除工具修整。</small
                 >
@@ -596,6 +600,13 @@
                 ><input id="autoCutout" type="checkbox" checked />
                 上傳後自動去除背景</label
               >
+              <div class="notice">
+                <label><input id="autoAI" type="checkbox" checked /> 上傳後使用 FashionCLIP 辨識</label>
+                <small class="hint">首次需下載約 150–310 MB。照片留在此裝置，隨時可手動填寫。</small>
+                <p id="aiStatus" class="hint" role="status">等待照片</p>
+                <div class="row" id="matches"></div>
+                <button class="btn soft" type="button" id="retryAI" disabled>重新辨識</button>
+              </div>
               <div id="photoEditor" class="hidden">
                 <div id="editorStage">
                   <canvas
@@ -724,7 +735,12 @@
                     <option value="bottom">下身</option>
                     <option value="outer">外套</option>
                     <option value="shoes">鞋子</option>
+                    <option value="accessory">配件</option>
                   </select>
+                </div>
+                <div class="field">
+                  <label for="clothType">品項</label>
+                  <select id="clothType"></select>
                 </div>
                 <div class="field">
                   <label for="clothStyle">風格</label
@@ -794,7 +810,10 @@
             </form>
           </div>
           <div class="panel">
-            <h2 class="section-title">衣櫃清單</h2>
+            <div class="row between">
+              <h2 class="section-title">衣櫃清單</h2>
+              <button class="btn danger" id="clearAll">清除全部資料</button>
+            </div>
             <div class="field">
               <label for="filterCategory">分類篩選</label
               ><select id="filterCategory">
@@ -803,6 +822,7 @@
                 <option value="bottom">下身</option>
                 <option value="outer">外套</option>
                 <option value="shoes">鞋子</option>
+                    <option value="accessory">配件</option>
               </select>
             </div>
             <div
@@ -853,6 +873,10 @@
                   <option value="street">街頭</option>
                 </select>
               </div>
+            </div>
+            <div class="field">
+              <label for="pin">指定單品（指定外套時優先加入）</label>
+              <select id="pin"><option value="">自由搭配</option></select>
             </div>
             <div class="field">
               <label for="outerMode">外套搭配</label>
@@ -913,7 +937,10 @@
     <footer>
       Smart Closet · 規則式穿搭建議僅供參考 · 衣服照片預設只儲存在本機瀏覽器
     </footer>
-    <script>
+    <script type="module">
+      import {classifyClothing, analyzeColor} from "./services/ai/aiService.js";
+      import {standardColor} from "./services/ai/colorAnalyzer.js";
+      import {labels} from "./services/ai/fashionClassifier.js";
       "use strict";
       // 照片編輯：透明 PNG、邊緣連通去背與手動擦除。
       let originalPhoto = null;
@@ -931,7 +958,7 @@
       let extraColors = [];
       let paletteManual = false;
       const $ = (id) => document.getElementById(id),
-        cats = { top: "上衣", bottom: "下身", outer: "外套", shoes: "鞋子" },
+        cats = { top: "上衣", bottom: "下身", outer: "外套", shoes: "鞋子", accessory: "配件" },
         styles = {
           casual: "休閒",
           formal: "正式",
@@ -1004,11 +1031,30 @@
       async function reload() {
         clothes = await all("clothes");
         favorites = await all("favorites");
+        const selected = $("pin").value;
+        $("pin").replaceChildren(new Option("自由搭配", ""));
+        for (const x of clothes) $("pin").add(new Option(cats[x.category] + " · " + x.name, x.id));
+        if (clothes.some(x => x.id === selected)) $("pin").value = selected;
         $("countClothes").textContent = clothes.length;
         $("countSaved").textContent = favorites.length;
         renderCloset();
         renderSaved();
       }
+      $("clearAll").onclick = () => {
+        if (!db || !confirm("永久清除本機所有衣物、原圖、編輯照片與收藏？此操作無法復原。")) return;
+        const tx = db.transaction(["clothes", "favorites"], "readwrite");
+        tx.objectStore("clothes").clear();
+        tx.objectStore("favorites").clear();
+        tx.onabort = () => toast("清除失敗");
+        tx.oncomplete = async () => {
+          resetForm();
+          $("imagePreview").width = 1;
+          lastOutfit = null;
+          $("recommendation").textContent = "請先新增衣物";
+          await reload();
+          toast("已清除衣櫃與收藏");
+        };
+      };
       function showTab(name) {
         document
           .querySelectorAll("main>section")
@@ -1028,12 +1074,70 @@
         .forEach((b) =>
           b.addEventListener("click", () => showTab(b.dataset.go)),
         );
+      function updateTypes(value = "") {
+        const select = $("clothType");
+        select.replaceChildren(new Option("未指定", ""));
+        for (const label of labels[$("clothCategory").value])
+          select.add(new Option(label, label));
+        select.value = value;
+      }
+      $("clothCategory").onchange = () => updateTypes();
+      updateTypes();
+      let analysisVersion = 0;
+      function invalidateAnalysis() {
+        analysisVersion++;
+        $("matches").replaceChildren();
+        $("retryAI").disabled = !pendingImage;
+        $("aiStatus").textContent = pendingImage ? "可手動填寫，或按重新辨識" : "等待照片";
+      }
+      async function identify() {
+        if (!pendingImage || activePointer !== null) return;
+        invalidateAnalysis();
+        const version = analysisVersion;
+        let suggestedName = "";
+        $("retryAI").disabled = true;
+        const show = message => {
+          if (version === analysisVersion) $("aiStatus").textContent = message;
+        };
+        show("等待模型");
+        try {
+          const rows = await classifyClothing($("imagePreview"), show);
+          if (version !== analysisVersion) return;
+          show($("aiStatus").textContent + " · 點選套用品項，數字為餘弦相似度，並非機率");
+          for (const {label,category,score} of rows.slice(0, 5)) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "btn soft";
+            button.textContent = label + " " + score.toFixed(3);
+            button.onclick = () => {
+              $("clothCategory").value = category;
+              updateTypes(label);
+              if (!$("clothName").value.trim() || $("clothName").value === suggestedName) {
+                $("clothName").value = label;
+                suggestedName = label;
+              }
+              for (const option of $("matches").children)
+                option.setAttribute("aria-pressed", String(option === button));
+              toast("已套用 " + label + "，請確認名稱與分類");
+            };
+            $("matches").append(button);
+          }
+        } catch (error) {
+          console.warn(error);
+          show("辨識失敗，請確認網路及可用記憶體。可手動填寫或重試。");
+        } finally {
+          if (version === analysisVersion) $("retryAI").disabled = false;
+        }
+      }
+      $("retryAI").onclick = identify;
       async function photoProcess(file) {
-        if (!file.type.startsWith("image/")) throw Error("請選擇圖片檔案");
+        if (!/^image\/(png|jpeg|webp|avif)$/.test(file.type)) throw Error("請選擇 PNG、JPEG、WebP 或 AVIF 圖片");
         if (file.size > 15 * 1024 * 1024) throw Error("圖片不可超過 15 MB");
         const url = URL.createObjectURL(file);
         try {
           const image = await loadImage(url);
+          if (image.width * image.height > 50000000)
+            throw Error("照片超過 5,000 萬像素，請縮小後再試");
           const canvas = document.createElement("canvas");
           const scale = Math.min(1, 700 / Math.max(image.width, image.height));
           canvas.width = Math.max(1, Math.round(image.width * scale));
@@ -1058,6 +1162,7 @@
           await loadPhoto(r.data, r.data, version);
           if (version !== photoVersion) return;
           if ($("autoCutout").checked) autoRemoveBackground();
+          if ($("autoAI").checked) identify();
           toast("照片已載入，請確認去背結果及主要顏色後儲存");
         } catch (err) {
           if (version !== photoVersion) return;
@@ -1072,7 +1177,7 @@
       });
 
       function renderPaletteEditor() {
-        $("primaryColorValue").textContent = $("clothColor").value;
+        $("primaryColorValue").textContent = standardColor($("clothColor").value) + " · " + $("clothColor").value;
         $("additionalColors").innerHTML = extraColors
           .map(
             (color, i) => `
@@ -1144,11 +1249,7 @@
         if (!pendingImage || photoBusy || activePointer !== null)
           return toast("請先載入照片並完成目前操作");
         const canvas = $("imagePreview");
-        const colors = extractPalette(
-          canvas
-            .getContext("2d")
-            .getImageData(0, 0, canvas.width, canvas.height).data,
-        );
+        const colors = analyzeColor(canvas);
         if (!colors.length) return toast("圖片已完全透明，請先還原或復原照片");
         setPalette(colors);
         toast("已重新推測照片配色，請確認主色及副色");
@@ -1181,66 +1282,12 @@
         syncPhoto();
       }
 
-      // 將相近色分群，避免把黑白條紋平均成單一灰色。
-      function extractPalette(pixels, maxColors = 5) {
-        const bins = new Map();
-        let total = 0;
-        for (let i = 0; i < pixels.length; i += 4) {
-          if (pixels[i + 3] < 160) continue;
-          const key =
-            (pixels[i] >> 5) * 64 +
-            (pixels[i + 1] >> 5) * 8 +
-            (pixels[i + 2] >> 5);
-          const bin = bins.get(key) || { count: 0, rgb: [0, 0, 0] };
-          bin.count++;
-          total++;
-          for (let c = 0; c < 3; c++) bin.rgb[c] += pixels[i + c];
-          bins.set(key, bin);
-        }
-        const groups = [];
-        for (const bin of [...bins.values()].sort(
-          (a, b) => b.count - a.count,
-        )) {
-          const color = bin.rgb.map((v) => v / bin.count);
-          let closest = null,
-            bestDistance = 55;
-          for (const group of groups) {
-            const distance = Math.hypot(
-              ...color.map((v, c) => v - group.rgb[c] / group.count),
-            );
-            if (distance < bestDistance) {
-              bestDistance = distance;
-              closest = group;
-            }
-          }
-          if (closest) {
-            closest.count += bin.count;
-            for (let c = 0; c < 3; c++) closest.rgb[c] += bin.rgb[c];
-          } else groups.push({ count: bin.count, rgb: [...bin.rgb] });
-        }
-        const ranked = groups.sort((a, b) => b.count - a.count);
-        const frequent = ranked.filter((g) => g.count >= total * 0.05);
-        return (frequent.length ? frequent : ranked).slice(0, maxColors).map(
-          (g) =>
-            "#" +
-            g.rgb
-              .map((v) =>
-                Math.round(v / g.count)
-                  .toString(16)
-                  .padStart(2, "0"),
-              )
-              .join(""),
-        );
-      }
-
       function syncPhoto() {
         const canvas = $("imagePreview");
         pendingImage = canvas.toDataURL("image/png");
-        const pixels = canvas
-          .getContext("2d")
-          .getImageData(0, 0, canvas.width, canvas.height).data;
+        invalidateAnalysis();
         if (!paletteManual) {
-          const colors = extractPalette(pixels);
+          const colors = analyzeColor(canvas);
           if (colors.length) setPalette(colors);
         }
       }
@@ -1694,6 +1741,8 @@
         const item = {
           id: editing || crypto.randomUUID(),
           name,
+          type: $("clothType").value,
+          standardColor: standardColor($("clothColor").value),
           category: $("clothCategory").value,
           style: $("clothStyle").value,
           color: $("clothColor").value,
@@ -1723,7 +1772,11 @@
         undoPixels = null;
         editing = null;
         pendingImage = null;
+        const autoAI = $("autoAI").checked;
         $("clothForm").reset();
+        $("autoAI").checked = autoAI;
+        invalidateAnalysis();
+        updateTypes();
         setPalette(["#b0b0a8"]);
         resetPhotoTools();
         updateBrushPreview();
@@ -1746,7 +1799,7 @@
           ? items
               .map(
                 (x) =>
-                  `<article class="card"><img class="photo" src="${x.image}" alt="${safe(x.name)}"><div class="card-body"><b>${safe(x.name)}</b><div><span class="tag">${cats[x.category]}</span><span class="tag">${styles[x.style]}</span></div>${paletteHTML(x)}<div class="row"><button class="btn soft" data-edit="${x.id}">編輯</button><button class="btn danger" data-delete="${x.id}">刪除</button></div></div></article>`,
+                  `<article class="card"><img class="photo" src="${x.image}" alt="${safe(x.name)}"><div class="card-body"><b>${safe(x.name)}</b><div><span class="tag">${cats[x.category]} ${safe(x.type || "")}</span><span class="tag">${styles[x.style]}</span></div>${paletteHTML(x)}<div class="row"><button class="btn soft" data-edit="${x.id}">編輯</button><button class="btn danger" data-delete="${x.id}">刪除</button></div></div></article>`,
               )
               .join("")
           : '<div class="empty">這個分類還沒有衣服，先上傳第一件吧。</div>';
@@ -1761,6 +1814,7 @@
           pendingImage = x.image;
           $("clothName").value = x.name;
           $("clothCategory").value = x.category;
+          updateTypes(x.type);
           $("clothStyle").value = x.style;
           setPalette(itemColors(x), true);
           $("clothWarmth").value = x.warmth;
@@ -1931,6 +1985,8 @@
             '<div class="empty">需要至少一件上衣、一件下身和一雙鞋才能組成完整穿搭。</div>';
           return;
         }
+        const pinned = clothes.find(x => x.id === $("pin").value);
+        if (pinned) groups[pinned.category] = [pinned];
         const targetStyle =
           style === "any"
             ? occasion === "work"
@@ -1940,7 +1996,7 @@
                 : "casual"
             : style;
         const desiredWarmth = temp <= 14 ? 3 : temp >= 28 ? 1 : 2;
-        const outerMode = parsed.outer || $("outerMode").value;
+        const outerMode = pinned?.category === "outer" ? "include" : parsed.outer || $("outerMode").value;
         const needsOuter =
           outerMode === "include" ||
           (outerMode === "auto" &&
@@ -1984,7 +2040,10 @@
                     })
                   : null,
                 items = outer ? [...base, outer] : base;
+              const accessory = pinned?.category === "accessory" ? pinned : null;
+              if (accessory) items.push(accessory);
               const score =
+                (accessory ? paletteHarmony(top, accessory) / 3 : 0) +
                 items.reduce((s, x) => s + itemScore(x), 0) / items.length +
                 ((paletteHarmony(top, bottom) +
                   paletteHarmony(bottom, shoes) +
@@ -2006,6 +2065,7 @@
           condition,
           outerMode,
           outerNote,
+          pinnedName: pinned?.name,
           preferredColor: parsed.color,
           date: new Date().toISOString(),
         };
@@ -2043,6 +2103,7 @@
 
       function buildOutfitReasons(o) {
         const reasons = [];
+        if (o.pinnedName) reasons.push("已保留指定單品「" + o.pinnedName + "」。");
         const occasionNames = {
           daily: "日常",
           date: "約會",
@@ -2123,7 +2184,7 @@
           </div>`,
           )
           .join("");
-        const previewItems = o.items
+        const previewItems = o.items.filter(x => x.category !== "accessory")
           .map(
             (x) =>
               `<img class="${x.category}" src="${x.image}" alt="${safe(cats[x.category])}：${safe(x.name)}">`,

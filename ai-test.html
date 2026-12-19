@@ -1,0 +1,32 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>FashionCLIP 測試</title>
+<style>body{max-width:640px;margin:5vh auto;padding:1rem;font:16px/1.7 system-ui}canvas{display:block;max-width:100%;margin:1rem 0}</style>
+<h1>FashionCLIP 圖文比對</h1>
+<p>首次需下載模型。可測試示意圖或選擇本機圖片。網址加 ?wasm 可測試降級。</p>
+<input type=file accept="image/*"><canvas width="320" height="320"></canvas>
+<button>開始測試</button> <output></output><pre></pre>
+<script type=module>
+import {classifyClothing} from './services/ai/aiService.js'
+const canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d')
+ctx.fillStyle='#ce2020'
+ctx.fill(new Path2D('M110 36 Q160 108 210 36 L304 100 264 164 228 142 228 286 92 286 92 142 56 164 16 100Z'))
+document.querySelector('input').onchange=async e=>{
+ const bitmap=await createImageBitmap(e.target.files[0])
+ const scale=320/Math.max(bitmap.width,bitmap.height)
+ canvas.width=bitmap.width*scale
+ canvas.height=bitmap.height*scale
+ ctx.drawImage(bitmap,0,0,canvas.width,canvas.height)
+ bitmap.close()
+}
+const show=s=>document.querySelector('output').textContent=s
+document.querySelector('button').onclick=async function(){
+ this.disabled=true
+ const out=document.querySelector('pre')
+ out.textContent=''
+ try{
+ const rows=await classifyClothing(canvas,show,location.search==='?wasm')
+ out.textContent=rows.map(r=>r.label+' '+r.score.toFixed(4)).join('\n')
+ }catch(e){out.textContent=String(e)}
+ this.disabled=false
+}
+</script></html>

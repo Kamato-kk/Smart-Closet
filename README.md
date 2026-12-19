@@ -19,7 +19,8 @@ Smart Closet 是一款以 **HTML、CSS、JavaScript** 開發的互動式智慧�
 
 | 功能 | 說明 |
 | --- | --- |
-| 👔 數位衣櫃 | 新增、編輯、刪除衣服，並依上衣、下身、外套、鞋子分類管理 |
+| 👔 數位衣櫃 | 上衣、下身、外套、鞋子及配件，可細分 20 個品項 |
+| 本機辨識 | Marqo FashionCLIP 比對圖文向量，顯示前五名和餘弦相似度 |
 | 🖼️ 照片去背 | 使用瀏覽器內的影像處理移除相近色背景，可調整去背強度 |
 | ✏️ 手動修圖 | 提供擦除筆刷、矩形選取、自由套索、還原、復原及重做 |
 | 🎨 多色分析 | 從衣服照片推測常見顏色，並可手動調整主色、副色（最多五色） |
@@ -51,20 +52,44 @@ Smart Closet 是一款以 **HTML、CSS、JavaScript** 開發的互動式智慧�
 - **[Open-Meteo API](https://open-meteo.com/)：** 查詢即時天氣
 - **GitHub Pages：** 靜態網站部署
 
-本專案將 HTML、CSS 與 JavaScript 整合在單一 `index.html`，不需要自行安裝套件或架設後端伺服器。
+## 本機執行與辨識
+
+在專案根目錄執行 `python -m http.server 8000 --bind 127.0.0.1`，開啟 [衣櫃](http://127.0.0.1:8000/) 或 [模型測試頁](http://127.0.0.1:8000/ai-test.html)。ES 模組與 Worker 需透過 localhost 或 HTTPS 載入，請勿直接雙擊 HTML。IndexedDB 和快取依網址來源隔離，切換連接埠或部署站點時不會帶入原衣櫃。
+
+首次辨識會從 jsDelivr 載入 Transformers.js 3.8.1 與執行環境，從 Hugging Face 下載 [Marqo FashionCLIP 的 ONNX 權重](https://huggingface.co/Marqo/marqo-fashionCLIP/tree/main/onnx)。支援 shader-f16 的 WebGPU 優先使用 FP16，無法使用或執行失敗時改用 WASM Q8。兩套權重分別約 300 MB 和 150 MB。瀏覽器可能回收快取，離線時仍可在已載入的衣櫃手動操作。使用行動網路時可在選圖前關閉自動辨識。
+
+照片只在本機縮圖、分析和保存。點選候選項套用分類，再確認名稱、主色及品項。分數只表示與候選文字的相似度，照片即使不屬於任何類別也會產生排名。修圖後可按「重新辨識」。裙子和褲子共用下身欄位，Skirt 保留為獨立品項。推薦可指定一件已儲存單品，配件在指定時加入，顯示於單品卡。清除全部資料會刪除本機衣物、照片和收藏快照，保留模型快取。
+
+### 瀏覽器回歸測試
+
+需要 Chrome、Node.js 和 Python。於根目錄依序執行，測試使用獨立的暫時瀏覽器環境和本機 8198 連接埠。
+
+```sh
+npm install --no-save --no-package-lock playwright-core@1.66.1
+node tests/browser.cjs
+node tests/browser.cjs ?wasm
+node tests/browser.cjs manual
+```
+
+前兩項以 Canvas 繪製的 T-shirt 測試實際推論與權重快取。第三項阻斷外部連線，驗證手動流程。三者都會操作新增、指定單品、推薦、收藏與清除。
+
+執行 `node tests/browser.cjs ?wasm --photo` 可額外用 [Unsplash 球鞋照片](https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=480&fm=jpg) 驗證第二次推論。此測試先快取 WASM 權重，進入衣櫃後攔截 ONNX 下載，檢查 WebGPU 載入失敗時能否使用快取完成推論。測試只驗證這些樣本的排名，未測量整體準確率。
 
 ## 📁 專案結構
 
 ```text
 smart-closet/
 ├── index.html       # 網頁主程式（含 CSS 與 JavaScript）
+├── ai-test.html     # 圖文比對測試，可加 ?wasm
+├── services/ai/     # 瀏覽器模型、分類與顏色分析
+├── tests/           # Chrome 整合測試
 └── README.md        # 專案說明文件
 ```
 
 ## 🌍 GitHub Pages 部署
 
 1. 在 GitHub 建立 **Public** Repository，例如 `smart-closet`。
-2. 將主程式命名為 `index.html`，放在 Repository 根目錄，並上傳 `README.md`。
+2. 保留根目錄的 `index.html`、`ai-test.html` 和完整的 `services/ai/` 目錄。
 3. 開啟 Repository 的 **Settings → Pages**。
 4. 在 **Build and deployment** 選擇 **Deploy from a branch**。
 5. Branch 選擇 `main`，資料夾選擇 `/(root)`，按 **Save**。
