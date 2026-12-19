@@ -22,9 +22,16 @@ async function load(device) {
   const encoder = await Text.from_pretrained(id,options)
   let text
   try {
-    report('建立分類向量')
-    const result = await encoder(tokenizer(prompts,{padding:"max_length",max_length:77,truncation:true}))
-    text = result.text_embeds.normalize(2,-1).data
+    // Keep peak activation memory bounded when adding descriptions.
+    for (let offset = 0; offset < prompts.length; offset += 16) {
+      const batch = prompts.slice(offset, offset + 16)
+      report('建立分類向量 ' + (offset + batch.length) + '/' + prompts.length)
+      const result = await encoder(tokenizer(batch,{padding:"max_length",max_length:77,truncation:true}))
+      const vectors = result.text_embeds.normalize(2,-1).data
+      const width = vectors.length / batch.length
+      text ??= new Float32Array(prompts.length * width)
+      text.set(vectors, offset * width)
+    }
   } finally { await encoder.dispose() }
   const vision = await Vision.from_pretrained(id,options)
   return {device, vision, async predict({data,width,height}) {

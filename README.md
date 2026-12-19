@@ -73,7 +73,11 @@ node tests/browser.cjs manual
 
 前兩項以 Canvas 繪製的 T-shirt 測試實際推論與權重快取。第三項阻斷外部連線，驗證手動流程。三者都會操作新增、指定單品、推薦、收藏與清除。
 
-執行 `node tests/browser.cjs ?wasm --photo` 可額外用 [Unsplash 球鞋照片](https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=480&fm=jpg) 驗證第二次推論。此測試先快取 WASM 權重，進入衣櫃後攔截 ONNX 下載，檢查 WebGPU 載入失敗時能否使用快取完成推論。測試只驗證這些樣本的排名，未測量整體準確率。
+執行 `node tests/browser.cjs ?wasm --photo` 可額外用 [Unsplash 球鞋照片](https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=480&fm=jpg) 驗證第二次推論。此測試先快取 WASM 權重，進入衣櫃後攔截 ONNX 下載，檢查 WebGPU 載入失敗時能否使用快取完成推論。
+
+### 品項比對
+
+分類器將容易混淆的品項拆成數個英文描述，例如手套、圍巾和太陽眼鏡都歸為 Other Accessories。每類取最高餘弦相似度，同一品項只佔一個候選位置。文字向量在初始化時每批最多計算 16 個，後續沿用，每張照片只需一次圖片推論。可用 Node.js 24 執行 `node tests/classifier.mjs`，驗證描述合併、類別對應與異常輸出處理。不同類別的描述數量有別，最高相似度不代表校準過的機率。
 
 ## 📁 專案結構
 
