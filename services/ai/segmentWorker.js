@@ -1,4 +1,4 @@
-// One worker per editing session. Only the first click encodes the image.
+// Interactive clicks reuse the image. Batch requests reuse only the model.
 const modelId = 'Xenova/slimsam-77-uniform'
 const report = status => postMessage({status})
 let session
@@ -76,12 +76,7 @@ async function encode(image, forceCPU) {
   try {
     const proc = await AutoProcessor.from_pretrained(modelId,options)
     model = await SamModel.from_pretrained(modelId,options)
-    report(device+' · 分析原圖…')
-    const {width,height}=image
-    const {rgb,paleMask}=encoderImage(image)
-    const inputs=await proc(new RawImage(rgb,width,height,3))
-    const embeddings=await model.get_image_embeddings(inputs)
-    return {proc,model,embeddings,device,Tensor,paleMask,original:inputs.original_sizes,resized:inputs.reshaped_input_sizes}
+    return await embed(image,{proc,model,device,Tensor,RawImage})
   } catch(error) {
     if(device==='wasm') throw error
     await model?.dispose().catch(()=>{})
@@ -90,8 +85,18 @@ async function encode(image, forceCPU) {
   }
 }
 
-async function segment({image,points}) {
+async function embed(image,{proc,model,device,Tensor,RawImage}) {
+  report(device+' · 分析原圖…')
+  const {width,height}=image
+  const {rgb,paleMask}=encoderImage(image)
+  const inputs=await proc(new RawImage(rgb,width,height,3))
+  const embeddings=await model.get_image_embeddings(inputs)
+  return {proc,model,embeddings,device,Tensor,RawImage,paleMask,original:inputs.original_sizes,resized:inputs.reshaped_input_sizes}
+}
+
+async function segment({image,points,fresh}) {
   if(!session) session=await encode(image,false)
+  else if(fresh) session=await embed(image,session)
   const {proc,model,embeddings,device,Tensor,original,resized}=session
   report(device+' · 計算衣物輪廓…')
   const input_points=proc.reshape_input_points([points.map(p=>[p.x,p.y])],original,resized)
@@ -130,7 +135,7 @@ onmessage=async ({data})=>{
       if(session?.device!=='webgpu')throw error
       await session.model.dispose().catch(()=>{})
       session=await encode(data.image,true)
-      await segment(data)
+      await segment({...data,fresh:false})
     }
   } catch(error) { postMessage({error:String(error)}) }
 }

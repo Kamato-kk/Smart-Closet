@@ -571,6 +571,20 @@
       #cutCanvas[aria-busy=true] {cursor:progress}
       #cutState {margin:8px 0;font-size:14px}
       #smartCut {width:100%;margin-top:14px}
+      #batch {margin-bottom:20px;border:2px dashed #bdc6b7}
+      #batch.over {background:#edf4e8;border-color:#487450}
+      #batch .row {flex-wrap:wrap;align-items:center}
+      #batch [hidden] {display:none}
+      #batch select {width:auto;max-width:100%}
+      #batch progress {width:100%;accent-color:#416343}
+      #batchGrid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:15px;max-height:64vh;overflow:auto}
+      #batchGrid article {border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}
+      #batchGrid img {width:100%;height:160px;object-fit:contain;background:repeating-conic-gradient(#efeee9 0 25%,white 0 50%) 0/16px 16px}
+      #batchGrid label {display:flex;align-items:center;gap:6px;margin:6px 0}
+      #batchGrid input[type=checkbox] {width:auto;flex:none}
+      #batchGrid input[type=color] {width:40px;height:38px;padding:3px}
+      #batchGrid select {width:100%}
+      #batchGrid small {display:block;white-space:pre-line;margin:5px 0}
     </style>
   </head>
   <body>
@@ -672,6 +686,34 @@
             <div class="eyebrow">MY WARDROBE</div>
             <h1>我的數位衣櫃</h1>
           </div>
+        </div>
+        <div class="panel" id="batch">
+          <div class="row">
+            <button class="btn" id="chooseFolder">匯入資料夾</button>
+            <button class="btn soft" id="chooseMany">多選照片</button>
+            <input hidden type="file" id="folderFiles" webkitdirectory multiple />
+            <input hidden type="file" id="manyFiles" multiple accept="image/jpeg,image/png,image/webp,image/avif" />
+            <select id="batchMode" aria-label="批次去背方式">
+              <option value="auto">自動去背</option>
+              <option value="sam">SlimSAM 主體去背</option>
+              <option value="edge">快速去背（單色背景）</option>
+            </select>
+          </div>
+          <p class="hint">把裝滿衣服照片的資料夾拖到這裡，不用預先分類。自動逐張去背、辨識和取色，也會讀取子資料夾。建議每張一件、主體置中。照片留在本機，首次使用需下載模型。多人或多件同框請改用下方單張點選。</p>
+          <div id="batchStatus" role="status"></div>
+          <progress id="batchProgress" hidden></progress>
+          <button id="batchStop" class="btn soft" hidden>本張完成後停止</button>
+          <div id="batchReview" hidden>
+            <p class="hint">確認前可改品項與主色，名稱沿用檔名。預設休閒、一般厚度，入櫃後可編輯原圖。ZIP 按品項分資料夾，未選分類的照片另列。離開或重新整理前請儲存。</p>
+            <div class="row">
+              <button class="btn" id="batchSave">確認入櫃</button>
+              <button class="btn soft" id="batchZip">下載分類 ZIP</button>
+              <button class="btn soft" id="batchToggle">取消全選</button>
+              <button class="btn soft" id="batchClear">清除預覽</button>
+            </div>
+          </div>
+          <div id="batchGrid"></div>
+          <details id="batchErrors" hidden><summary>未處理的檔案</summary><pre style="white-space:pre-wrap"></pre></details>
         </div>
         <div class="two">
           <div class="panel">
@@ -1092,6 +1134,7 @@
       import {classifyClothing, analyzeColor} from "./services/ai/aiService.js";
       import {standardColor} from "./services/ai/colorAnalyzer.js";
       import {labels} from "./services/ai/fashionClassifier.js";
+      import {setupBatch} from "./services/batch.js";
       "use strict";
       // 照片編輯：透明 PNG、邊緣連通去背與手動擦除。
       let originalPhoto = null;
@@ -1329,7 +1372,7 @@
         }
       }
       $("retryAI").onclick = identify;
-      async function photoProcess(file) {
+      async function photoProcess(file, asCanvas=false) {
         if (!/^image\/(png|jpeg|webp|avif)$/.test(file.type)) throw Error("請選擇 PNG、JPEG、WebP 或 AVIF 圖片");
         if (file.size > 15 * 1024 * 1024) throw Error("圖片不可超過 15 MB");
         const url = URL.createObjectURL(file);
@@ -1344,7 +1387,7 @@
           canvas
             .getContext("2d")
             .drawImage(image, 0, 0, canvas.width, canvas.height);
-          return { data: canvas.toDataURL("image/png") };
+          return asCanvas ? canvas : { data: canvas.toDataURL("image/png") };
         } finally {
           URL.revokeObjectURL(url);
         }
@@ -1594,6 +1637,10 @@
         syncPhoto();
       }
 
+      setupBatch({photoProcess,removeEdgeBackground,cats,
+        save:item=>put("clothes",item),
+        refresh:()=>{resetFilters();return reload()}
+      });
       const openCutout = setupCutout(result => {
         clearSelection();
         rememberPhoto();
